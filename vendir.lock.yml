@@ -2,26 +2,26 @@ apiVersion: vendir.k14s.io/v1alpha1
 directories:
 - contents:
   - git:
-      commitTitle: 'FIX: Resolve failing integration tests (#551)'
-      sha: b749a91fc8698545d3295f7bae158e0950ae10f4
+      commitTitle: 'ENH: Azure OpenAI responses API support (#560)...'
+      sha: 4d150b9937f9fcb596d5bd0282632611b0bb6d1f
       tags:
-      - v2026.11.18
+      - v2026.11.24
     path: .
   path: gitops
 - contents:
   - git:
-      commitTitle: 'FIX: Resolve failing integration tests (#551)'
-      sha: b749a91fc8698545d3295f7bae158e0950ae10f4
+      commitTitle: 'ENH: Azure OpenAI responses API support (#560)...'
+      sha: 4d150b9937f9fcb596d5bd0282632611b0bb6d1f
       tags:
-      - v2026.11.18
+      - v2026.11.24
     path: .
   path: .github/workflows
 - contents:
   - git:
-      commitTitle: 'FIX: Resolve failing integration tests (#551)'
-      sha: b749a91fc8698545d3295f7bae158e0950ae10f4
+      commitTitle: 'ENH: Azure OpenAI responses API support (#560)...'
+      sha: 4d150b9937f9fcb596d5bd0282632611b0bb6d1f
       tags:
-      - v2026.11.18
+      - v2026.11.24
     path: .
   path: .vendir-staging/root
 kind: LockConfig
