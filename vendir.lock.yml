@@ -2,26 +2,26 @@ apiVersion: vendir.k14s.io/v1alpha1
 directories:
 - contents:
   - git:
-      commitTitle: Fix health checks for harness service, remove imports.tf (#570)
-      sha: 40d3d47680ee4f6ca090d6c02d41c462ca18c742
+      commitTitle: Add frontend widget (#574)
+      sha: c498e4301aba6276c8cf7cfdd926597a65400b39
       tags:
-      - v2026.12.03
+      - v2026.12.03-2
     path: .
   path: gitops
 - contents:
   - git:
-      commitTitle: Fix health checks for harness service, remove imports.tf (#570)
-      sha: 40d3d47680ee4f6ca090d6c02d41c462ca18c742
+      commitTitle: Add frontend widget (#574)
+      sha: c498e4301aba6276c8cf7cfdd926597a65400b39
       tags:
-      - v2026.12.03
+      - v2026.12.03-2
     path: .
   path: .github/workflows
 - contents:
   - git:
-      commitTitle: Fix health checks for harness service, remove imports.tf (#570)
-      sha: 40d3d47680ee4f6ca090d6c02d41c462ca18c742
+      commitTitle: Add frontend widget (#574)
+      sha: c498e4301aba6276c8cf7cfdd926597a65400b39
       tags:
-      - v2026.12.03
+      - v2026.12.03-2
     path: .
   path: .vendir-staging/root
 kind: LockConfig
