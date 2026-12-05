@@ -2,26 +2,26 @@ apiVersion: vendir.k14s.io/v1alpha1
 directories:
 - contents:
   - git:
-      commitTitle: Add frontend widget (#574)
-      sha: c498e4301aba6276c8cf7cfdd926597a65400b39
+      commitTitle: Language tweaks (#576)...
+      sha: 1d9a4a459a43a0b8e59f3c652a0507ebe1f35ce9
       tags:
-      - v2026.12.03-2
+      - v2026.12.05
     path: .
   path: gitops
 - contents:
   - git:
-      commitTitle: Add frontend widget (#574)
-      sha: c498e4301aba6276c8cf7cfdd926597a65400b39
+      commitTitle: Language tweaks (#576)...
+      sha: 1d9a4a459a43a0b8e59f3c652a0507ebe1f35ce9
       tags:
-      - v2026.12.03-2
+      - v2026.12.05
     path: .
   path: .github/workflows
 - contents:
   - git:
-      commitTitle: Add frontend widget (#574)
-      sha: c498e4301aba6276c8cf7cfdd926597a65400b39
+      commitTitle: Language tweaks (#576)...
+      sha: 1d9a4a459a43a0b8e59f3c652a0507ebe1f35ce9
       tags:
-      - v2026.12.03-2
+      - v2026.12.05
     path: .
   path: .vendir-staging/root
 kind: LockConfig
