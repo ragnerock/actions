@@ -293,6 +293,16 @@ _APPLY_TIMEOUT_SECONDS = 300.0
 # log text without protecting anything.
 _MIN_MASK_LENGTH = 4
 
+# A file reference: ``{fromFile: path}`` reads the file as text, and
+# ``{fromFile: path, parse: true}`` parses it as YAML (so JSON too).
+_FROM_FILE = "fromFile"
+_FROM_FILE_PARSE = "parse"
+
+# The largest file a manifest reads. Not a flag: a prompt, a skill body or a
+# schema is far below it, and a manifest that needs more is putting data where
+# configuration goes.
+_FROM_FILE_MAX_BYTES = 1024 * 1024
+
 
 class SecretValue(NamedTuple):
     """A resolved secret value and the source it was read from.
@@ -381,6 +391,148 @@ def _load_documents(files: list[Path]) -> list[tuple[Path, dict]]:
         except yaml.YAMLError as e:
             sys.exit(f"error: invalid YAML in {f}: {e}")
     return out
+
+
+def _is_file_ref(node: dict) -> bool:
+    """Return whether a mapping is a file reference rather than a value.
+
+    Only ``{fromFile: …}`` and ``{fromFile: …, parse: …}`` are; a mapping with
+    any other key is left as it is.
+
+    Args:
+        node (dict): A mapping from a manifest.
+
+    Returns:
+        bool: True for a file reference.
+    """
+    return _FROM_FILE in node and set(node) <= {_FROM_FILE, _FROM_FILE_PARSE}
+
+
+def _read_file_ref(node: dict, source: Path, root: Path, where: str) -> object:
+    """Read what a file reference names.
+
+    The path is relative to the manifest's own file, and may not leave the
+    directory the tool was pointed at: this runs in CI beside the runner's
+    credentials, and a manifest must not upload a file from outside the
+    repository it came from.
+
+    Args:
+        node (dict): The reference.
+        source (Path): The manifest file it's in.
+        root (Path): The directory the tool was pointed at.
+        where (str): Its place in the document, for messages.
+
+    Returns:
+        object: The file's text; with ``parse: true``, the file parsed as YAML.
+
+    Raises:
+        SystemExit: For a reference that names no readable text file inside
+            the root, or that isn't well formed.
+    """
+    path, parse = node[_FROM_FILE], node.get(_FROM_FILE_PARSE, False)
+    prefix = f"error: {source}: {where}"
+    if not isinstance(path, str) or not path.strip():
+        sys.exit(f"{prefix}: fromFile must be a path to a file")
+    if not isinstance(parse, bool):
+        sys.exit(f"{prefix}: parse must be true or false")
+    if Path(path).is_absolute():
+        sys.exit(f"{prefix}: fromFile must be relative to the manifest, not {path}")
+    target = (source.parent / path).resolve()
+    if not target.is_relative_to(root.resolve()):
+        sys.exit(f"{prefix}: fromFile {path} is outside {root}")
+    if not target.is_file():
+        sys.exit(f"{prefix}: fromFile {path} is not a file")
+    if target.stat().st_size > _FROM_FILE_MAX_BYTES:
+        sys.exit(f"{prefix}: fromFile {path} is larger than 1 MiB")
+    try:
+        text = target.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        sys.exit(f"{prefix}: fromFile {path} is not UTF-8 text")
+    if not parse:
+        return text
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        sys.exit(f"{prefix}: fromFile {path} is not YAML or JSON: {e}")
+
+
+def _resolved(node: object, source: Path, root: Path, where: str) -> object:
+    """A manifest value with every file reference in it read.
+
+    Args:
+        node (object): The value.
+        source (Path): The manifest file it's in.
+        root (Path): The directory the tool was pointed at.
+        where (str): Its place in the document, for messages.
+
+    Returns:
+        object: The value, file references replaced by what they name.
+    """
+    if isinstance(node, dict):
+        if _is_file_ref(node):
+            return _read_file_ref(node, source, root, where)
+        return {
+            key: _resolved(value, source, root, f"{where}.{key}" if where else key)
+            for key, value in node.items()
+        }
+    if isinstance(node, list):
+        return [
+            _resolved(value, source, root, f"{where}[{index}]")
+            for index, value in enumerate(node)
+        ]
+    return node
+
+
+def _file_ref_place(node: object, where: str = "") -> str | None:
+    """Where the first file reference in a value is, if it holds one.
+
+    Args:
+        node (object): The value.
+        where (str): Its own place, for the answer.
+
+    Returns:
+        str | None: The reference's place; None when there is none.
+    """
+    if isinstance(node, dict):
+        if _is_file_ref(node):
+            return where or "the document"
+        children = ((f"{where}.{k}" if where else str(k), v) for k, v in node.items())
+    elif isinstance(node, list):
+        children = ((f"{where}[{i}]", v) for i, v in enumerate(node))
+    else:
+        return None
+    for place, child in children:
+        found = _file_ref_place(child, place)
+        if found is not None:
+            return found
+    return None
+
+
+def _resolve_file_refs(doc: dict, source: Path, root: Path) -> dict:
+    """Read every file a manifest document references, in place of the reference.
+
+    Args:
+        doc (dict): The document.
+        source (Path): The file it came from.
+        root (Path): The directory the tool was pointed at.
+
+    Returns:
+        dict: The document with its references read.
+
+    Raises:
+        SystemExit: For a reference in a Secret, whose values come from its own
+            sources, or one that can't be read.
+    """
+    if doc.get("kind") == "Secret":
+        place = _file_ref_place(doc)
+        if place is not None:
+            sys.exit(
+                f"error: {source}: {place}: a Secret can't read a file. A key in "
+                "a file in the repository is a committed key: use fromEnv or a "
+                "secret manager."
+            )
+        return doc
+    return {key: _resolved(value, source, root, key) for key, value in doc.items()}
 
 
 def _mask(value: str) -> None:
@@ -1491,7 +1643,10 @@ def main() -> None:
 
     files = _collect_files(args.path)
     loaded = _load_documents(files)
-    kept = [(f, d) for (f, d) in loaded if _is_ragnerock_doc(d)]
+    root = args.path if args.path.is_dir() else args.path.parent
+    kept = [
+        (f, _resolve_file_refs(d, f, root)) for (f, d) in loaded if _is_ragnerock_doc(d)
+    ]
     docs = [d for (_, d) in kept]
 
     if not docs:

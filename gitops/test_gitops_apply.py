@@ -770,6 +770,168 @@ def test_manifest_without_secret_values_never_asks_for_a_sealing_key(
     assert "scorer" in applied["manifest"]
 
 
+# --------------------------------------------------------------------------- #
+# Files in manifests: {fromFile: path}
+# --------------------------------------------------------------------------- #
+
+
+def _task_doc(spec: dict[str, Any]) -> dict[str, Any]:
+    """A Task document with the given spec."""
+    return {
+        "apiVersion": "ragnerock.com/v1alpha2",
+        "kind": "Task",
+        "metadata": {"name": "flash"},
+        "spec": spec,
+    }
+
+
+def _tree(tmp_path: Path) -> Path:
+    """A repository with a manifest directory, a prompt and a schema.
+
+    Returns:
+        Path: The manifest's file, under ``manifests/``.
+    """
+    (tmp_path / "prompts").mkdir()
+    (tmp_path / "prompts" / "flash.md").write_text("Extract the headline facts.\n")
+    (tmp_path / "schemas").mkdir()
+    (tmp_path / "schemas" / "facts.json").write_text(
+        '{"type": "object", "properties": {"value": {"type": "number"}}}'
+    )
+    (tmp_path / "manifests").mkdir()
+    return tmp_path / "manifests" / "flash.yaml"
+
+
+def test_a_file_reference_reads_the_file_relative_to_the_manifest(
+    tmp_path: Path,
+) -> None:
+    source = _tree(tmp_path)
+    doc = _task_doc(
+        {
+            "generationPrompt": {"fromFile": "../prompts/flash.md"},
+            "jsonSchema": {"fromFile": "../schemas/facts.json", "parse": True},
+            "tools": [{"fromFile": "../prompts/flash.md"}],
+        }
+    )
+
+    resolved = applier._resolve_file_refs(doc, source, tmp_path)
+
+    assert resolved["spec"]["generationPrompt"] == "Extract the headline facts.\n"
+    assert resolved["spec"]["jsonSchema"] == {
+        "type": "object",
+        "properties": {"value": {"type": "number"}},
+    }
+    assert resolved["spec"]["tools"] == ["Extract the headline facts.\n"]
+    assert resolved["metadata"] == {"name": "flash"}
+
+
+def test_a_mapping_with_other_keys_is_left_as_it_is(tmp_path: Path) -> None:
+    source = _tree(tmp_path)
+    doc = _task_doc({"note": {"fromFile": "x", "why": "an ordinary mapping"}})
+
+    assert applier._resolve_file_refs(doc, source, tmp_path) == doc
+
+
+@pytest.mark.parametrize(
+    ("ref", "says"),
+    [
+        ({"fromFile": "/etc/passwd"}, "must be relative to the manifest"),
+        ({"fromFile": "../../outside.md"}, "is outside"),
+        ({"fromFile": "../prompts/missing.md"}, "is not a file"),
+        ({"fromFile": "../prompts"}, "is not a file"),
+        ({"fromFile": ""}, "must be a path to a file"),
+        ({"fromFile": "../prompts/flash.md", "parse": "yes"}, "parse must be"),
+    ],
+)
+def test_a_reference_that_names_no_file_inside_the_tree_is_refused(
+    tmp_path: Path, ref: dict[str, Any], says: str
+) -> None:
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "outside.md").write_text("the runner's secrets")
+    source = _tree(tmp_path / "repo")
+
+    with pytest.raises(SystemExit) as exc:
+        applier._resolve_file_refs(
+            _task_doc({"generationPrompt": ref}), source, tmp_path / "repo"
+        )
+
+    assert says in str(exc.value.code)
+    assert "spec.generationPrompt" in str(exc.value.code)
+
+
+def test_a_symlink_out_of_the_tree_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "outside.md").write_text("the runner's secrets")
+    source = _tree(tmp_path / "repo")
+    (tmp_path / "repo" / "prompts" / "link.md").symlink_to(tmp_path / "outside.md")
+
+    with pytest.raises(SystemExit) as exc:
+        applier._resolve_file_refs(
+            _task_doc({"generationPrompt": {"fromFile": "../prompts/link.md"}}),
+            source,
+            tmp_path / "repo",
+        )
+
+    assert "is outside" in str(exc.value.code)
+
+
+def test_a_large_or_binary_file_is_refused(tmp_path: Path) -> None:
+    source = _tree(tmp_path)
+    (tmp_path / "prompts" / "big.md").write_bytes(b"x" * (1024 * 1024 + 1))
+    (tmp_path / "prompts" / "image.png").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe")
+
+    for name, says in (("big.md", "larger than 1 MiB"), ("image.png", "not UTF-8")):
+        with pytest.raises(SystemExit) as exc:
+            applier._resolve_file_refs(
+                _task_doc({"generationPrompt": {"fromFile": f"../prompts/{name}"}}),
+                source,
+                tmp_path,
+            )
+        assert says in str(exc.value.code)
+
+
+def test_a_secret_can_t_read_a_file(tmp_path: Path) -> None:
+    source = _tree(tmp_path)
+    secret = {
+        "apiVersion": "ragnerock.com/v1alpha2",
+        "kind": "Secret",
+        "metadata": {"name": "creds"},
+        "spec": {"stringData": {"key": {"fromFile": "../prompts/flash.md"}}},
+    }
+
+    with pytest.raises(SystemExit) as exc:
+        applier._resolve_file_refs(secret, source, tmp_path)
+
+    assert "a Secret can't read a file" in str(exc.value.code)
+    assert "spec.stringData.key" in str(exc.value.code)
+
+
+def test_the_upload_carries_the_files_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _tree(tmp_path)
+    source.write_text(
+        yaml.safe_dump(
+            _task_doc({"generationPrompt": {"fromFile": "../prompts/flash.md"}})
+        )
+    )
+    monkeypatch.setattr(sys, "argv", ["gitops_apply.py", str(tmp_path)])
+    monkeypatch.setattr(applier, "_resolve_token", lambda *_: "token")
+    applied: dict[str, Any] = {}
+
+    def fake_apply(base_url: str, token: str, manifest: str, dry_run: bool) -> dict:
+        applied["manifest"] = manifest
+        return {"ok": True, "results": [], "dry_run": dry_run}
+
+    monkeypatch.setattr(applier, "_apply", fake_apply)
+
+    with pytest.raises(SystemExit) as exc:
+        applier.main()
+
+    assert exc.value.code == 0
+    [uploaded] = list(yaml.safe_load_all(applied["manifest"]))
+    assert uploaded["spec"]["generationPrompt"] == "Extract the headline facts.\n"
+
+
 def test_no_resolve_env_flag_is_gone(monkeypatch: pytest.MonkeyPatch) -> None:
     """Server-side ``fromEnv`` resolution is removed, so its flag must be too.
 

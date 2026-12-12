@@ -57,6 +57,35 @@ Additionally, if you want to apply manifests from a different directory, set the
 | `seal` | — | `true` | Encrypt secret values to the instance's public key before uploading. |
 | `sealing-public-key` | — | `''` | PEM public key to seal to, instead of fetching it from the instance. |
 
+## Files in manifests
+
+Keep prompts, skill bodies, code and schemas in files of their own, where they can be reviewed,
+linted and tested, and name them from the manifest:
+
+```yaml
+apiVersion: ragnerock.com/v1alpha2
+kind: Task
+metadata:
+  name: headline_facts
+spec:
+  generationPrompt: {fromFile: ../prompts/headline_facts.md}
+  jsonSchema: {fromFile: ../schemas/headline_facts.json, parse: true}
+```
+
+- `{fromFile: path}` is replaced by the file's text, wherever a string goes.
+- `{fromFile: path, parse: true}` is replaced by the file read as YAML or JSON, wherever a value
+  goes: an object, a list, a number.
+- The path is relative to the manifest that names it. It can't be absolute, and it can't leave
+  the `directory` the action was pointed at, by `..` or by a symlink, so a manifest can't upload
+  a file from elsewhere on the runner.
+- A file must be UTF-8 text of at most 1 MiB.
+- A `Secret` can't read a file: a key in a file in the repository is a committed key. Use
+  `fromEnv` or a secret manager.
+
+The action reads the files before it uploads anything, `dry-run` included. The server refuses a
+manifest that still holds a `fromFile`, so one pasted into the app or sent to the API directly
+fails saying where files are read.
+
 ## Secrets
 
 Six secrets sources are available, and all of them resolve client-side before the actual apply.
