@@ -2,26 +2,26 @@ apiVersion: vendir.k14s.io/v1alpha1
 directories:
 - contents:
   - git:
-      commitTitle: AWS Bedrock support (#587)
-      sha: 0742c88e16a00cd842c8026df0941c73092744b7
+      commitTitle: 'FIX: Resolve issue with images not in annotation tasks (#589)...'
+      sha: b115ba83d8d88cafd7814bb3401598d381699255
       tags:
-      - v2026.12.15
+      - v2026.12.16
     path: .
   path: gitops
 - contents:
   - git:
-      commitTitle: AWS Bedrock support (#587)
-      sha: 0742c88e16a00cd842c8026df0941c73092744b7
+      commitTitle: 'FIX: Resolve issue with images not in annotation tasks (#589)...'
+      sha: b115ba83d8d88cafd7814bb3401598d381699255
       tags:
-      - v2026.12.15
+      - v2026.12.16
     path: .
   path: .github/workflows
 - contents:
   - git:
-      commitTitle: AWS Bedrock support (#587)
-      sha: 0742c88e16a00cd842c8026df0941c73092744b7
+      commitTitle: 'FIX: Resolve issue with images not in annotation tasks (#589)...'
+      sha: b115ba83d8d88cafd7814bb3401598d381699255
       tags:
-      - v2026.12.15
+      - v2026.12.16
     path: .
   path: .vendir-staging/root
 kind: LockConfig
